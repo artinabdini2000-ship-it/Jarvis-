@@ -11,6 +11,12 @@
 
 import os, sys, json, asyncio, tempfile, subprocess, webbrowser, time
 import pyautogui, pyperclip, pygame, edge_tts
+
+os.system("chcp 65001 >nul")
+try:
+    sys.stdout.reconfigure(encoding="utf-8"); sys.stderr.reconfigure(encoding="utf-8")
+except Exception:
+    pass
 from openai import OpenAI
 
 TEXT_MODE = "--text" in sys.argv
@@ -27,7 +33,7 @@ client = OpenAI(
     api_key=API_KEY,
     base_url=os.environ.get("JARVIS_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"),
 )
-MODEL = os.environ.get("JARVIS_MODEL", "gemini-2.5-flash")
+MODEL = os.environ.get("JARVIS_MODEL", "gemini-3.5-flash-lite")
 
 # ---------------- voice out ----------------
 pygame.mixer.init()
@@ -158,12 +164,29 @@ def strip_wake(text):
     return None
 
 
+def self_test():
+    print("Model:", MODEL, "| Base:", client.base_url)
+    try:
+        r = client.chat.completions.create(model=MODEL, messages=[{"role": "user", "content": "say ok"}])
+        print("Brain OK:", (r.choices[0].message.content or "").strip()[:40])
+        return True
+    except Exception as e:
+        print("\n*** Brain ERROR ***\n", repr(e))
+        print("Check JARVIS_API_KEY (new key at aistudio.google.com/apikey) or set JARVIS_MODEL.")
+        speak("کلید یا مدل هوش مصنوعی کار نمی‌کنه. متن خطا رو توی پنجره ببین.")
+        return False
+
+
 def main():
+    self_test()
     if TEXT_MODE:
         while True:
             cmd = input("\nشما: ")
             if cmd.strip():
-                speak(agent(cmd))
+                try:
+                    speak(agent(cmd))
+                except Exception as e:
+                    print("error:", repr(e))
 
     import speech_recognition as sr
     from faster_whisper import WhisperModel
@@ -201,7 +224,8 @@ def main():
             except KeyboardInterrupt:
                 break
             except Exception as e:
-                print("error:", e)
+                print("error:", repr(e))
+                speak("یه مشکلی پیش اومد، متنش رو توی پنجره ببین.")
 
 
 if __name__ == "__main__":
