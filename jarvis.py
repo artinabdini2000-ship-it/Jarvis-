@@ -20,7 +20,7 @@ except Exception:
 from openai import OpenAI
 
 TEXT_MODE = "--text" in sys.argv
-WAKE = ["جارویس", "جاروس", "جاویس", "جارویز", "jarvis"]
+WAKE = ["جارویس", "جاروس", "جاویس", "جارویز", "جاروویس", "جارو", "چارویس", "jarvis", "jarwis"]
 VOICE = "fa-IR-FaridNeural"
 
 API_KEY = os.environ.get("JARVIS_API_KEY")
@@ -40,7 +40,7 @@ pygame.mixer.init()
 
 
 def speak(text):
-    print("جارویس:", text)
+    log("jarvis:", text)
     f = os.path.join(tempfile.gettempdir(), f"jarvis_{time.time_ns()}.mp3")
     try:
         asyncio.run(edge_tts.Communicate(text, VOICE).save(f))
@@ -145,7 +145,7 @@ def agent(command):
             return msg.content or "انجام شد."
         for tc in msg.tool_calls:
             args = json.loads(tc.function.arguments or "{}")
-            print("🔧", tc.function.name, args)
+            log("tool:", tc.function.name, args)
             try:
                 out = TOOLS_IMPL[tc.function.name](**args)
             except Exception as e:
@@ -155,12 +155,35 @@ def agent(command):
 
 
 # ---------------- voice in ----------------
+import difflib
+NO_WAKE = os.environ.get("JARVIS_WAKE", "on").lower() == "off" or "--nowake" in sys.argv
+LOG = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "jarvis_log.txt")
+
+
+def log(*a):
+    line = " ".join(str(x) for x in a)
+    print(line)
+    try:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+
+
+def norm(t):
+    return (t.replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ")
+             .replace("ـ", "").lower())
+
+
 def strip_wake(text):
-    t = text.strip()
-    for w in WAKE:
-        i = t.lower().find(w)
-        if i != -1:
-            return t[i + len(w):].strip(" ،,.!؟?")
+    t = norm(text.strip())
+    if NO_WAKE:
+        return t.strip(" ،,.!؟?")
+    words = t.split()
+    for i, w in enumerate(words[:4]):
+        w2 = w.strip(" ،,.!؟?")
+        if any(k in w2 for k in WAKE) or max(difflib.SequenceMatcher(None, w2, k).ratio() for k in WAKE) >= 0.6:
+            return " ".join(words[i + 1:]).strip(" ،,.!؟?")
     return None
 
 
@@ -200,31 +223,33 @@ def main():
         audio = r.listen(src, phrase_time_limit=10)
         with open(wav, "wb") as fh:
             fh.write(audio.get_wav_data())
-        segs, _ = stt.transcribe(wav, language="fa", vad_filter=True)
+        segs, _ = stt.transcribe(wav, language="fa", vad_filter=True, initial_prompt="جارویس، مرورگر رو ببند. جارویس، کروم رو باز کن.")
         return "".join(s.text for s in segs).strip()
 
     with sr.Microphone() as src:
         r.adjust_for_ambient_noise(src, duration=1)
+        log("Mic ready. Wake word:", "OFF" if NO_WAKE else "ON", "| log file:", LOG)
         speak("جارویس آماده‌ست.")
         while True:
             try:
                 text = hear(src)
                 if not text:
                     continue
-                print("🎤", text)
+                log("heard:", text)
                 cmd = strip_wake(text)
                 if cmd is None:
+                    log("  (no wake word - say Jarvis first)")
                     continue
                 if not cmd:
                     speak("بله؟")
                     cmd = hear(src)
-                    print("🎤", cmd)
+                    log("heard:", cmd)
                 if cmd:
                     speak(agent(cmd))
             except KeyboardInterrupt:
                 break
             except Exception as e:
-                print("error:", repr(e))
+                log("error:", repr(e))
                 speak("یه مشکلی پیش اومد، متنش رو توی پنجره ببین.")
 
 
